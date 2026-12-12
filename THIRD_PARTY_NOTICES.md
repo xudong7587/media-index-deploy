@@ -21,3 +21,13 @@ Emby 图像读取入口有所调整；这些修改随 MediaIndex 在 GPL-3.0 下
 
 MediaIndex 不随镜像打包上游样式预览图或电影海报。渲染时仅临时读取用户
 本人 Emby 媒体库已存在的海报，生成完成后临时文件立即删除。
+
+## SunnyUI 液态玻璃
+
+底栏与液态玻璃卡片的折射几何计算经 SunnyUI 和 SunnyTV 改编自
+[compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)
+的 Lens.kt 与 Shaders.kt，原始镜片算法来自
+[Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)。
+Copyright 2026, compose-miuix-ui contributors. Apache-2.0.
+
+MediaIndex 使用 TypeScript 生成位移纹理，通过浏览器的背景滤镜实现折射，并增加可调磨砂、折射强度和高像素密度采样。前端构建产物随附 `liquid-glass-NOTICE.txt` 与 `liquid-glass-LICENSE.txt`，列出上游版本、改动和 Apache 2.0 许可全文。
