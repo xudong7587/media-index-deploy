@@ -126,14 +126,39 @@ def upgrade_target(config, current):
     return service["image"], db_path
 
 
+GO_BINARY = "/app/mediaindex-go"
+
+
+def native_tools(metadata):
+    config = metadata.get("Config") or {}
+    return (config.get("Labels") or {}).get("io.mediaindex.upgrade") == "2"
+
+
+def runtime_user(container):
+    config = container["Config"]
+    if config.get("User") and config["User"].split(":")[0] not in {"0", "root"}:
+        return config["User"]
+    env = dict(value.split("=", 1) for value in config.get("Env") or [] if "=" in value)
+    ids = [env.get(key) or "10001" for key in ("PUID", "PGID")]
+    require(all(s.isascii() and s.isdigit() and not s.startswith("0") and len(s) <= 10 and int(s) < 2**32-1
+                for s in ids), "无法确认运行用户")
+    return ":".join(ids)
+
+
 def snapshot_from_container(container, expected_path, directory):
     staged = directory / "media_index.db.partial"
     destination = directory / "media_index.db"
-    payload = Path(__file__).read_bytes()
+    if native_tools(container):
+        command = ["docker", "exec", "--user", runtime_user(container), container["Id"],
+                   GO_BINARY, "-snapshot-database", expected_path]
+        payload = None
+    else:
+        command = ["docker", "exec", "-i", container["Id"], "python", "-", "--snapshot", expected_path]
+        payload = Path(__file__).read_bytes()
     try:
         with staged.open("xb") as output:
             os.fchmod(output.fileno(), 0o600)
-            run(["docker", "exec", "-i", container, "python", "-", "--snapshot", expected_path],
+            run(command,
                 stage="备份或检查当前数据库", data=payload, stdout=output, timeout=TIMEOUT + 30)
             output.flush()
             os.fsync(output.fileno())
@@ -188,9 +213,11 @@ with tempfile.TemporaryDirectory() as directory:
 
 
 def validate_migration(image, snapshot):
+    args = (["--user", "10001:10001", "--entrypoint", GO_BINARY, image["Id"], "-check-migration"]
+            if native_tools(image) else ["--entrypoint", "python", image["Id"], "-c", MIGRATION_CHECK])
     with snapshot.open("rb") as source:
-        run(["docker", "run", "--rm", "-i", "--network", "none", "--entrypoint", "python", image,
-             "-c", MIGRATION_CHECK], stage="新镜像的离线数据库升级预演", stdin=source, stdout=subprocess.DEVNULL)
+        run(["docker", "run", "--rm", "-i", "--network", "none", *args],
+            stage="新镜像的离线数据库升级预演", stdin=source, stdout=subprocess.DEVNULL)
 
 
 STARTUP_CHECK = """
@@ -212,7 +239,9 @@ def wait_for_start(compose, target):
         try:
             container = running_container(compose)
             if container["Image"] == target:
-                run(["docker", "exec", container["Id"], "python", "-c", STARTUP_CHECK],
+                args = ([GO_BINARY, "-check-startup"] if native_tools(container)
+                        else ["python", "-c", STARTUP_CHECK])
+                run(["docker", "exec", container["Id"], *args],
                     stage="检查启动状态", timeout=6)
                 return
         except UpgradeError:
@@ -228,20 +257,21 @@ def upgrade(compose, backup_root):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     folder = Path(tempfile.mkdtemp(prefix=stamp + "-", dir=backup_root))
     print("正在备份并检查现有数据库，原容器继续运行。", flush=True)
-    snapshot = snapshot_from_container(current["Id"], db_path, folder)
+    snapshot = snapshot_from_container(current, db_path, folder)
     print(f"已验证数据库备份：{snapshot}", flush=True)
 
     rollback = f"mediaindex-upgrade-rollback:{folder.name.lower()}"
     run(["docker", "image", "tag", current["Image"], rollback], stage="保留升级前镜像")
     print(f"已保留升级前镜像：{rollback}", flush=True)
     run([*compose, "pull", SERVICE], stage="拉取 MediaIndex 镜像", timeout=1800)
-    target = inspect("image", image_ref)["Id"]
+    image = inspect("image", image_ref)
+    target = image["Id"]
     if target == current["Image"]:
         print("运行中的镜像已经是目标版本，数据库备份已保留。")
         return
 
     print("正在用新镜像验证数据库副本。", flush=True)
-    validate_migration(target, snapshot)
+    validate_migration(image, snapshot)
     require(compose_config(compose) == current_config and running_container(compose)["Id"] == current["Id"]
             and inspect("image", image_ref)["Id"] == target, "检查期间 Compose、容器或目标镜像发生变化")
     print("检查通过，正在重建 MediaIndex 服务。", flush=True)

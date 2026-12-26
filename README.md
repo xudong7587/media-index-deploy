@@ -13,6 +13,8 @@ MediaIndex 是为个人 NAS 设计的**自托管网盘媒体自动化中心**。
 
 ## 特点与优势
 
+- **一个 Go 进程管理媒体自动化**。搜索、转存、追更、STRM 和播放共用一套配置。网盘目录暂时读不到时会重查，入库后逐集核验，避免旧集重复让新集追更停住。
+
 - **从榜单、搜索或链接开始**。在发现页选择 TMDB 或豆瓣推荐，打开作品时用 TMDB 核对资料。可以在 PanSou 搜索候选资源，也可以直接提交已有链接。
 - **剧集分享可选择季号**。先确认作品，再选择已有季或手动新增季；系统核对本次分享的文件，目标目录按命名规则生成。
 - **夸克与 115 可以并存**。在作品详情的「核对与转存」中，按网盘对照候选资源、自动 STRM 状态和保存位置。可以单独转存，也可以同时提交到两个网盘。
@@ -126,7 +128,7 @@ Compose 内附带注释形式的 PanSou 服务示例；需要时按文件说明�
 
 ## 更新与备份
 
-将 [upgrade.py](scripts/upgrade.py) 放到现有 Compose 部署目录，在 NAS、Linux 或 macOS 的 Docker 宿主机上运行。需要 Python 3.8 或更新版本和 Docker Compose。 [下载脚本](https://raw.githubusercontent.com/xudong7587/media-index-deploy/main/scripts/upgrade.py)
+下载最新版 [upgrade.py](scripts/upgrade.py) 替换现有 Compose 部署目录中的同名脚本，在 NAS、Linux 或 macOS 的 Docker 宿主机上运行。需要 Python 3.8 或更新版本和 Docker Compose。 [下载脚本](https://raw.githubusercontent.com/xudong7587/media-index-deploy/main/scripts/upgrade.py)
 
 ```sh
 python3 upgrade.py
